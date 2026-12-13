@@ -28,6 +28,13 @@ export function bodyBlockers(body) {
 // "wayfinder:research" reads as "research"; the whole name goes in the tooltip.
 export const shortLabel = (name) => name.split(":").pop().trim() || name;
 
+// The spec itself as the last card: everything in it leads there.
+export function withGoal(rows, spec) {
+  const left = rows.filter((r) => r.state !== "done").map((r) => r.number);
+  return [...rows, { ...spec, goal: true, blockers: Object.fromEntries(rows.map((r) => [r.number, r.state !== "done"])),
+    foreign: [], waits: left, agent: null, pr: null, frees: 0, state: left.length ? "blocked" : "ready" }];
+}
+
 // Labels that share a GitHub color get one each from the palette, by name order, so they can be told apart.
 export function labelColors(issues, palette) {
   const colors = new Map(issues.flatMap((i) => i.labels.map((l) => [l.name, `#${l.color}`])));
@@ -175,4 +182,93 @@ export function groups(issues) {
 export function pickSpec({ specs, issues, agents }) {
   const active = (n) => agents[n]?.some(busy);
   return (specs.find((s) => active(s.number) || issues.some((i) => i.parent === s.number && active(i.number))) ?? specs[0])?.number ?? 0;
+}
+
+// The longest chain of issues still to do: more agents won't make it shorter.
+export function critical(rows) {
+  const best = new Map(), by = new Map(rows.map((r) => [r.number, r]));
+  for (const r of [...rows].reverse()) {
+    if (r.state === "done") continue;
+    const next = r.below.filter((n) => best.has(n)).map((n) => best.get(n)).sort((a, b) => b.length - a.length)[0] ?? [];
+    best.set(r.number, [r.number, ...next]);
+  }
+  return [...best.values()].sort((a, b) => b.length - a.length || by.get(a[0]).number - by.get(b[0]).number)[0] ?? [];
+}
+
+// Lays rows from order() out in layers, each after all its blockers. `at` is a card's place across its layer, in cards;
+// an edge that skips layers keeps a slot in each (`via`) so it doesn't run under the cards. `alone`: the ones with no edges.
+const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+export function layered(rows) {
+  const linked = new Set(rows.flatMap((r) => (r.below.length ? [r.number, ...r.below] : [])));
+  const depth = new Map(), layers = [], near = new Map(), edges = [];
+  const add = (id, d) => { (layers[d] ??= []).push(id); near.set(id, { up: [], down: [] }); };
+  const inside = rows.filter((r) => linked.has(r.number));
+  for (const r of inside) {
+    const d = depth.get(r.number) ?? 0;
+    depth.set(r.number, d); add(r.number, d);
+    for (const n of r.below) depth.set(n, Math.max(depth.get(n) ?? 0, d + 1));
+  }
+  for (const r of inside) for (const to of r.below) {
+    const via = [];
+    for (let d = depth.get(r.number) + 1; d < depth.get(to); d++) { const id = `${r.number}-${to}-${d}`; add(id, d); via.push(id); }
+    const chain = [r.number, ...via, to];
+    chain.slice(1).forEach((id, i) => { near.get(chain[i]).down.push(id); near.get(id).up.push(chain[i]); });
+    edges.push({ from: r.number, to, via });
+  }
+  // Each layer follows its neighbours' order, down and back up, which undoes most crossings.
+  const index = new Map();
+  const number = (l) => l.forEach((id, i) => index.set(id, i));
+  layers.forEach(number);
+  for (let pass = 0; pass < 8; pass++) {
+    const side = pass % 2 ? "down" : "up";
+    for (const l of pass % 2 ? [...layers].reverse() : layers) {
+      const want = new Map(l.map((id) => { const ns = near.get(id)[side]; return [id, ns.length ? mean(ns.map((n) => index.get(n))) : index.get(id)]; }));
+      l.sort((a, b) => want.get(a) - want.get(b)); number(l);
+    }
+  }
+  const at = new Map(index), gap = (a, b) => (typeof a === "number" && typeof b === "number" ? 1 : 0.6);
+  for (let pass = 0; pass < 12; pass++) for (const l of pass % 2 ? [...layers].reverse() : layers) {
+    const want = l.map((id) => { const { up, down } = near.get(id); return mean([...up, ...down].map((n) => at.get(n))); });
+    const got = [];
+    l.forEach((id, i) => got.push(i ? Math.max(want[i], got[i - 1] + gap(l[i - 1], id)) : want[i]));
+    const shift = mean(want.map((w, i) => w - got[i]));
+    l.forEach((id, i) => at.set(id, got[i] + shift));
+  }
+  const low = Math.min(...at.values()), place = (id) => at.get(id) - low;
+  return {
+    cards: inside.map((r) => ({ row: r, layer: depth.get(r.number), at: place(r.number) })),
+    edges: edges.map((e) => ({ ...e, via: e.via.map((id, i) => ({ layer: depth.get(e.from) + 1 + i, at: place(id) })) })),
+    alone: rows.filter((r) => !linked.has(r.number)),
+    layers: layers.length, across: at.size ? Math.max(...at.values()) - low + 1 : 0,
+  };
+}
+
+// Sizes the large graph to fill its room, left to right: `card` keeps its height, the rest stretches within limits.
+const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
+export function fit(g, room, { h, gap, min, max }) {
+  const w = Math.floor(clamp((room.w + gap) / g.layers - gap, min, max));
+  const across = Math.floor(clamp((room.h - h) / Math.max(g.across - 1, 0.5) - h, 14, 72));
+  return { w, h, gap: g.layers > 1 ? Math.floor(clamp((room.w - g.layers * w) / (g.layers - 1), gap, 110)) : gap, across };
+}
+
+// The stops an edge goes through: out of its card, straight across each slot it passes, into the next.
+export function stops(edge, cards, size) {
+  return [cards.get(edge.from), ...edge.via, cards.get(edge.to)].map((n) => {
+    const x = n.layer * (size.w + size.gap);
+    return { in: x, out: x + size.w, y: n.at * (size.h + size.across) + size.h / 2 };
+  });
+}
+
+// Points about `step` px apart along those stops, for a light to run through.
+export function trail(points, step) {
+  const out = [];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], z = points[i], dx = z.in - a.out, n = Math.max(2, Math.round(Math.hypot(dx, z.y - a.y) / step));
+    for (let k = 0; k < n; k++) {
+      const u = k / n, v = 1 - u, mid = 3 * u * v * 0.5;
+      out.push([a.out + dx * (mid * (v + u) + u ** 3), a.y * (v ** 3 + 3 * v * v * u) + z.y * (3 * v * u * u + u ** 3)]);
+    }
+    if (i < points.length - 1) for (let x = z.in; x < z.out; x += step) out.push([x, z.y]);
+  }
+  return out;
 }

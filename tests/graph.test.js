@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bodyBlockers, parseIssue, branchIssues, parsePr, agentsByIssue, states, order, lanes, groups, pickSpec, shortLabel, labelColors } from "../mods/triage-graph/lib.js";
+import { bodyBlockers, parseIssue, branchIssues, parsePr, agentsByIssue, states, order, lanes, groups, pickSpec, shortLabel, labelColors, critical, layered, fit, stops, trail, withGoal } from "../mods/triage-graph/lib.js";
 
 const issue = (number, blockers = {}, rest = {}) => ({ number, title: `t${number}`, open: true, blockers, foreign: [], parent: null, subs: 0, ...rest });
 const state = (rows, n) => rows.find((r) => r.number === n).state;
@@ -84,4 +84,42 @@ test("groups and pickSpec prefer the spec with an agent on it", () => {
   assert.equal(pickSpec({ ...g, issues, agents: {} }), 10);
   assert.equal(pickSpec({ ...g, issues, agents: { 21: [{ status: "working" }] } }), 20);
   assert.equal(pickSpec({ specs: [], issues: [], agents: {} }), 0);
+});
+
+test("critical is the longest chain still to do", () => {
+  const rows = order(states([issue(1, {}, { open: false }), issue(2, { 1: false }), issue(3, { 2: true }), issue(4, { 3: true }), issue(5, { 2: true })]));
+  assert.deepEqual(critical(rows), [2, 3, 4]);
+  assert.deepEqual(critical([]), []);
+});
+
+test("layered puts each issue after its blockers without overlaps, and long edges get a slot", () => {
+  const g = layered(order([issue(1), issue(2, { 1: true }), issue(3, { 2: true }), issue(4, { 3: true, 5: true }), issue(5), issue(6, { 1: true }), issue(9)]));
+  assert.deepEqual(Object.fromEntries(g.cards.map((c) => [c.row.number, c.layer])), { 1: 0, 2: 1, 3: 2, 4: 3, 5: 0, 6: 1 });
+  assert.deepEqual(g.edges.find((e) => e.from === 5).via.map((v) => v.layer), [1, 2]);
+  assert.deepEqual(g.alone.map((r) => r.number), [9]);
+  for (const a of g.cards) for (const b of g.cards) if (a !== b && a.layer === b.layer) assert.ok(Math.abs(a.at - b.at) >= 1 - 1e-9);
+  assert.ok(g.cards.every((c) => c.at >= 0 && c.at <= g.across - 1 + 1e-9));
+  assert.deepEqual(layered([]), { cards: [], edges: [], alone: [], layers: 0, across: 0 });
+});
+
+test("fit fills the room within the card's limits", () => {
+  const card = { h: 100, gap: 30, min: 120, max: 250 };
+  assert.deepEqual(fit({ layers: 10, across: 5 }, { w: 1500, h: 900 }, card), { w: 123, h: 100, gap: 30, across: 72 });
+  assert.equal(fit({ layers: 20, across: 5 }, { w: 1500, h: 300 }, card).w, 120);
+  assert.deepEqual(fit({ layers: 2, across: 1 }, { w: 1500, h: 900 }, card), { w: 250, h: 100, gap: 110, across: 72 });
+});
+
+test("trail runs from one card to the other through the slots between", () => {
+  const size = { w: 100, h: 50, gap: 40, across: 10 }, cards = new Map([[1, { layer: 0, at: 0 }], [2, { layer: 2, at: 1 }]]);
+  const points = stops({ from: 1, to: 2, via: [{ layer: 1, at: 1 }] }, cards, size), dots = trail(points, 5);
+  assert.deepEqual(points.map((p) => [p.in, p.out, p.y]), [[0, 100, 25], [140, 240, 85], [280, 380, 85]]);
+  assert.deepEqual(dots[0], [100, 25]);
+  for (let i = 1; i < dots.length; i++) assert.ok(dots[i][0] > dots[i - 1][0] && dots[i][1] >= dots[i - 1][1] - 1e-9);
+  assert.ok(dots.at(-1)[0] < 280 && dots.at(-1)[0] > 268);
+});
+
+test("withGoal hangs the spec from its last issues", () => {
+  const open = order(withGoal(states([issue(1, {}, { open: false }), issue(2, { 1: false })]), issue(9)));
+  assert.deepEqual(open.map((r) => [r.number, r.below, r.state]), [[1, [2], "done"], [2, [9], "ready"], [9, [], "blocked"]]);
+  assert.equal(state(withGoal(states([issue(1, {}, { open: false })]), issue(9)), 9), "ready");
 });
