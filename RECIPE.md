@@ -37,7 +37,7 @@ State marks, shape as well as color: working is a spinning ring in `working`; bl
 - **Snooze** wakes on its time, or when the tab blocks.
 - **Keys.** `⌘⇧J` focuses the next unseen blocked agent; `⌘⇧U` the next done one; `⌘⇧R` toggles the panel. All three are in `keys.json`, scoped to `layout:triage`. The first two are also in the command palette (`palette` in `mods/triage/mod.json`).
 - **Rail.** Below 160 px wide the inbox draws a column: blocked agents first, then each tab as icon plus mark, with separators between spaces and a tooltip with the name. `»` at the bottom unfolds it to the width it had. The fold button and the rail agree with `workspace-chrome` because both go by the sidebar's width.
-- **Reply** follows the target set by a click (`shared("triage.target")`), else the focused agent. It shows state, the last 40 lines of its screen (`hc read`), and a textarea. Send uses `hc send` (`--force` when blocked). "Press Enter" appears only when blocked. Interrupt runs `hc interrupt`. It re-reads the state just before acting, so it never sends to an agent that moved on.
+- **Reply** follows the target set by a click (`shared("triage.target")`), else the focused agent. It shows state, the last 40 lines of its screen (`hc read`), and a textarea. The screen is neither read nor drawn while its terminal is in the shown tab and not behind a zoomed pane. Send uses `hc send` (`--force` when blocked). "Press Enter" appears only when blocked. Interrupt runs `hc interrupt`. It re-reads the state just before acting, so it never sends to an agent that moved on.
 - **History** follows the focused folder.
   - Header: the branch, Branch or All (`--branches --remotes --tags HEAD`, remembered), Refresh, and a filter on message, author, hash and branch (the graph hides while filtering).
   - `git log --date-order`, 100 at a time with "Load more", re-read every 10 s while shown. A band on top counts uncommitted changes and opens Review.
@@ -107,7 +107,7 @@ State marks, shape as well as color: working is a spinning ring in `working`; bl
 
 - `herdr-app check` passes for every `mods/triage*` and `layout.switch {name: "triage"}` shows no errors in `herdr-app status`.
 - A blocked agent shows in the band with its wait time; `⌘⇧J` focuses it; "Mark as seen" moves it to "Seen" until it blocks again.
-- Reply shows the agent's screen and Send reaches it.
+- Reply shows the screen of an agent in another tab, leaves it out for one in front of you, and Send reaches both.
 - In a GitHub repo, Issues lists open issues, the detail renders Markdown, and `#N` in a body opens that issue with Back.
 - Start agent with Worktree creates `~/.herdr/worktrees/<repo>/<branch>` and a new space with the agent running the template, nested under the repo's checkout.
 - A template edited in Settings survives a restart.
