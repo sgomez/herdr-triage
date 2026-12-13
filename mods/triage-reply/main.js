@@ -3,13 +3,16 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea } from "gpui-base";
-import { agents, terminals, spaces, focused, hc, run, theme, shared, settings, layout } from "herdr";
-import { duration } from "./lib.js";
+import { agents, terminals, spaces, panes, focused, hc, run, theme, shared, settings, layout } from "herdr";
+import { duration, onScreen } from "./lib.js";
 import { shown } from "./layout.js";
 
 const LINES = 40;
 
 const visible = () => shown(layout(), "triage-reply");
+
+// Its terminal is already in front of you, so copying its screen only costs.
+const mirrored = (addr) => !onScreen(addr, focused(), panes());
 
 const LABEL = { blocked: "Blocked", error: "Error", working: "Working", done: "Done", idle: "Idle" };
 const stateOf = (info) => info?.status?.state ?? null;
@@ -45,7 +48,8 @@ export default class Reply extends View {
     this.loading = true;
     cx.spawn(async (cx) => {
       try {
-        const [get, read] = await Promise.all([hc(["get", addr, "--json"]), hc(["read", addr, "--lines", String(LINES)])]);
+        const mirror = mirrored(addr);
+        const [get, read] = await Promise.all([hc(["get", addr, "--json"]), mirror ? hc(["read", addr, "--lines", String(LINES)]) : null]);
         if (addr !== this.addr) return;
         const info = parse(get);
         if (!info || info.state !== "live") { this.info = info; this.gone = true; return; }
@@ -53,8 +57,7 @@ export default class Reply extends View {
         // A changed state invalidates a warning about the previous one.
         if (this.info && (stateOf(this.info) !== stateOf(info) || this.info.status_ms !== info.status_ms)) this.stale = false;
         this.info = info;
-        const lines = read.stdout.replace(/\s+$/, "").split("\n");
-        this.screen = lines.slice(-LINES);
+        this.screen = read ? read.stdout.replace(/\s+$/, "").split("\n").slice(-LINES) : null;
       } catch (e) {
         if (addr === this.addr) this.note = `Couldn't read ${addr}: ${e}`;
       } finally {
@@ -152,6 +155,9 @@ export default class Reply extends View {
     const color = t[st === "error" ? "blocked" : st] ?? t.dim;
     const hasText = Boolean(this.input.value().trim());
     const mono = settings().font_family ?? "JetBrains Mono";
+    const mirror = mirrored(addr);
+    if (mirror && !this.screen && !this.mirror) this.refresh(cx);
+    this.mirror = mirror;
 
     return frame
       .child(h_flex().h(42).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
@@ -167,11 +173,12 @@ export default class Reply extends View {
         .bg(t.blocked + "14").border_1().border_color(t.blocked + "33")
         .child(div().text_size(11).font_medium().text_color(t.blocked).child(st === "error" ? "Error" : "What it asks"))
         .child(div().text_size(12.5).child(msg))))
-      .child(v_flex().id("screen").flex_1().min_h(0).m(10).p(8).rounded(8).bg(t.canvas).overflow_y_scrollbar()
+      .when(mirror, (el) => el.child(v_flex().id("screen").flex_1().min_h(0).m(10).p(8).rounded(8).bg(t.canvas).overflow_y_scrollbar()
         .font_family(mono).text_size(11).text_color(t.muted)
         .when(this.gone, (el) => el.child(div().text_color(t.dim).child("The terminal has ended.")))
-        .when(!this.gone && !this.screen?.length, (el) => el.child(div().text_color(t.dim).child(this.loading ? "Reading…" : "Empty screen")))
-        .children((this.screen ?? []).map((line, i) => div().id(`l-${i}`).h(15).flex_none().whitespace_nowrap().truncate().child(line || " "))))
+        .when(!this.gone && !this.screen?.length, (el) => el.child(div().text_color(t.dim).child(this.loading || !this.screen ? "Reading…" : "Empty screen")))
+        .children((this.screen ?? []).map((line, i) => div().id(`l-${i}`).h(15).flex_none().whitespace_nowrap().truncate().child(line || " ")))))
+      .when(!mirror, (el) => el.child(div().flex_1().p(12).text_size(12).text_color(t.dim).child(this.gone ? "The terminal has ended." : "")))
       .when(Boolean(this.note), (el) => el.child(div().px(12).pb(6).text_size(11.5).text_color(this.stale ? t.blocked : t.ansi1).child(this.note)))
       .child(v_flex().flex_none().p(10).pt(0).gap(8)
         .child(div().id("msg").w_full().min_h(64).p(8).rounded(8).border_1().border_color(this.typing ? t.accent : t.border).cursor_text()

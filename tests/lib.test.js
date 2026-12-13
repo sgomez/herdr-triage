@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as inbox from "../mods/triage/lib.js";
 import * as issues from "../mods/triage-issues/lib.js";
 import * as pr from "../mods/triage-pr/lib.js";
+import * as reply from "../mods/triage-reply/lib.js";
 import * as launch from "../mods/triage-launch/lib.js";
 import * as status from "../mods/triage-status/lib.js";
 import * as history from "../mods/triage-history/lib.js";
@@ -97,6 +98,18 @@ test("sub-agents are counted at any depth, and the group shows its most urgent s
   assert.deepEqual(inbox.descendants([{ address: "a", parent: "b" }, { address: "b", parent: "a" }], "a").length, 2);
   assert.equal(inbox.groupState(list), "blocked");
   assert.equal(inbox.groupState([{ status: "done" }, { status: "idle" }]), null);
+});
+
+test("reply mirrors a screen only when it isn't in front of you", () => {
+  const panes = [{ pane: "p1", tab: "a", terminal: "t1" }, { pane: "p2", tab: "a", terminal: "t2" }, { pane: "p3", tab: "b", terminal: "t3" }];
+  const f = { tab: "a", pane: "p1", terminal: "t1", shown: null, agent: null };
+  assert.equal(reply.onScreen("t1", f, panes), true);
+  assert.equal(reply.onScreen("t2", f, panes), true);
+  assert.equal(reply.onScreen("t3", f, panes), false);
+  assert.equal(reply.onScreen("t2", f, panes.map((p) => ({ ...p, zoomed: p.pane === "p1" }))), false);
+  assert.equal(reply.onScreen("t1", { ...f, shown: "t9" }, panes), false);
+  assert.equal(reply.onScreen("t9", { ...f, shown: "t9" }, panes), true);
+  assert.equal(reply.onScreen("t1", null, panes), false);
 });
 
 test("git status: branch, ahead/behind and changed files", () => {
