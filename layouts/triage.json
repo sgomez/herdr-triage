@@ -1,6 +1,18 @@
 {
   "id": "root",
   "type": "row",
+  "options": {
+    "helpers": {
+      "kind": "choice",
+      "label": "Sub-agents",
+      "description": "How an agent's sub-agents start in the sidebar. The ones you fold or unfold yourself stay as you left them.",
+      "default": "folded",
+      "choices": [
+        { "value": "show", "label": "Show" },
+        { "value": "folded", "label": "Folded" }
+      ]
+    }
+  },
   "children": [
     {
       "id": "sidebar",

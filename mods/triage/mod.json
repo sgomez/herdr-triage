@@ -1,1 +1,8 @@
-{ "place": "none", "title": "Triage" }
+{
+  "place": "none",
+  "title": "Triage",
+  "palette": [
+    { "title": "Next agent that needs you", "command": "triage.next-blocked", "group": "Triage", "words": "blocked error waiting" },
+    { "title": "Next finished agent", "command": "triage.next-done", "group": "Triage", "words": "done" }
+  ]
+}

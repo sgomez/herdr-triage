@@ -13,7 +13,7 @@ Left to right:
    - **Inbox** (the rest): the `triage` mod.
      - "Needs you" band, at most 260 px, scrolling. Each row is tinted with `blocked` and shows the state mark, "space · tab", the machine if remote, and how long it has waited. A second line says "Blocked" or "Error", the sub-agent's name if it is one, and the first line of its message. Empty: "Nobody. All moving." A folded "Seen N" group holds the ones marked as seen.
      - "Spaces" row with a `+`.
-     - Optional "Pinned" group. Then each space: a header with name, branch (small, dim) and machine, a chevron, and its tabs as 30 px rows (program icon, title, time in state, mark). An agent's sub-agents go below it, indented, with `└` and their own icon. Worktree spaces sit indented under their repo's main checkout, behind a 1 px left border, named by branch.
+     - Optional "Pinned" group. Then each space: a header with name, branch (small, dim) and machine, a chevron, and its tabs as 30 px rows (program icon, title, time in state, mark). An agent with sub-agents shows a chevron and their count on its row; folded, `+N` and their most urgent state (blocked, error or working). Unfolded, they go below it, indented, with `└` and their own icon. Worktree spaces sit indented under their repo's main checkout, behind a 1 px left border, named by branch.
      - Folded "Snoozed" and "Archived" groups at the end.
    - **Footer** (69 px): shipped `workspace-chrome` with `props.footer`: Settings and Add machine.
 2. **Work column.**
@@ -33,8 +33,9 @@ State marks, shape as well as color: working is a spinning ring in `working`; bl
   - A band row shows ✓ "Mark as seen" (× to undo). Seen is stored as the time the state began, so it ends when the state changes. The unseen count is the Dock badge (`setBadge`), kept by a timer because hidden windows don't render.
   - A space header shows `+`. It selects the space, waits until it is active, then opens shipped `new-menu`. Waiting matters: `new-menu` looks up installed agents on the active space's machine as it opens.
 - **The Spaces `+`.** With connected remote machines, a popup offers "This computer" or each machine; otherwise it runs `space.new` here. This computer is `machine: ""`: without `machine`, a click uses the active space's.
+- **Sub-agents** start folded or shown by the layout's `helpers` option (Settings › Look, default folded). A click on the count wins for that agent and is kept in `localStorage`.
 - **Snooze** wakes on its time, or when the tab blocks.
-- **Keys.** `⌘⇧J` focuses the next unseen blocked agent; `⌘⇧U` the next done one; `⌘⇧R` toggles the panel. All three are in `keys.json`, scoped to `layout:triage`.
+- **Keys.** `⌘⇧J` focuses the next unseen blocked agent; `⌘⇧U` the next done one; `⌘⇧R` toggles the panel. All three are in `keys.json`, scoped to `layout:triage`. The first two are also in the command palette (`palette` in `mods/triage/mod.json`).
 - **Rail.** Below 160 px wide the inbox draws a column: blocked agents first, then each tab as icon plus mark, with separators between spaces and a tooltip with the name. `»` at the bottom unfolds it to the width it had. The fold button and the rail agree with `workspace-chrome` because both go by the sidebar's width.
 - **Reply** follows the target set by a click (`shared("triage.target")`), else the focused agent. It shows state, the last 40 lines of its screen (`hc read`), and a textarea. Send uses `hc send` (`--force` when blocked). "Press Enter" appears only when blocked. Interrupt runs `hc interrupt`. It re-reads the state just before acting, so it never sends to an agent that moved on.
 - **History** follows the focused folder.
@@ -60,7 +61,7 @@ State marks, shape as well as color: working is a spinning ring in `working`; bl
   - Chips for agent (`knownAgents` on the space's machine), mode, Checkout or Worktree, and template; a branch field; a task textarea.
   - Checkout runs `tab.new {space, folder, argv, task, name: "#N"}`.
   - Worktree finds the repo with `git rev-parse --git-common-dir` and `$HOME` on that machine, runs `git worktree add` (with `-b` for a new branch) into `<worktrees.directory>/<repo>/<branch>` (from `settings.json`, default `~/.herdr/worktrees`), then `space.new {folder, machine, argv, task}`.
-  - Errors stay in the dialog. The last agent, mode per agent and template are remembered.
+  - Errors stay in the dialog. If the agents can't be checked (an offline machine), it says so and offers Retry. The last agent, mode per agent and template are remembered.
 - **Settings** (`triage-launch` with `props.settings`):
   - Templates: a list where ★ marks the default (first) and × deletes, plus one editor with name, message, variable chips and a live preview on a sample issue.
   - Modes: a tab per installed agent, each mode with a name and arguments as text, and a "Runs:" line.

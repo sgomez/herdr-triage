@@ -91,6 +91,14 @@ test("worktrees go where Herdr's own dialog puts them", () => {
   for (const bad of ["trees", "~other/x", "", 3]) assert.throws(() => launch.worktreeRoot(bad, "/home/u"));
 });
 
+test("sub-agents are counted at any depth, and the group shows its most urgent state", () => {
+  const list = [{ address: "a" }, { address: "b", parent: "a", status: "working" }, { address: "c", parent: "b", status: "blocked" }, { address: "d", parent: "x", status: "error" }];
+  assert.deepEqual(inbox.descendants(list, "a").map((k) => k.address), ["b", "c"]);
+  assert.deepEqual(inbox.descendants([{ address: "a", parent: "b" }, { address: "b", parent: "a" }], "a").length, 2);
+  assert.equal(inbox.groupState(list), "blocked");
+  assert.equal(inbox.groupState([{ status: "done" }, { status: "idle" }]), null);
+});
+
 test("git status: branch, ahead/behind and changed files", () => {
   assert.deepEqual(status.parseStatus("## main...origin/main [ahead 2, behind 1]\n M a.js\n?? b.js\n"), { branch: "main", ahead: 2, behind: 1, dirty: 2 });
   assert.deepEqual(status.parseStatus("## No commits yet on dev\n"), { branch: "dev", ahead: 0, behind: 0, dirty: 0 });

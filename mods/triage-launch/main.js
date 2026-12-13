@@ -86,7 +86,8 @@ export default class TriageLaunch extends View {
     if (this.agents || this.loadingAgents) return;
     this.loadingAgents = true;
     cx.spawn(async (cx) => {
-      try { this.agents = (await knownAgents({ on: this.space()?.machine })).filter((a) => a.installed); } catch { this.agents = []; }
+      try { this.agents = (await knownAgents({ on: this.space()?.machine })).filter((a) => a.installed); }
+      catch { this.agentsFailed = true; cx.notify(); return; }
       if (!this.agents.some((a) => a.key === this.agentKey)) this.agentKey = this.agents[0]?.key ?? null;
       cx.notify();
     });
@@ -306,7 +307,10 @@ export default class TriageLaunch extends View {
     const line = (name, ...kids) => h_flex().gap(4).items_start().child(label(name)).child(h_flex().flex_1().min_w(0).gap(4).flex_wrap().items_center().children(kids));
     return v_flex().size_full().p(16).gap(12).bg(t.popover).text_size(12.5).text_color(t.foreground)
       .child(div().font_semibold().truncate().child(issue ? `Start agent on #${issue.number} · ${issue.title}` : `New agent in ${s?.name ?? "this space"}`))
-      .child(line("Agent", ...(this.agents == null ? [div().text_color(t.dim).child("Loading…")]
+      .child(line("Agent", ...(this.agentsFailed ? [
+          div().text_color(t.ansi1).child(`Couldn't check the agents on ${s?.machine ?? "this computer"}.`),
+          this.chip(t, "ag-retry", "Retry", true, () => { this.agentsFailed = false; this.loadingAgents = false; })]
+        : this.agents == null ? [div().text_color(t.dim).child("Loading…")]
         : this.agents.length ? this.agents.map((a) => this.chip(t, `ag-${a.key}`, a.name, a.key === this.agentKey, () => { this.agentKey = a.key; }))
         : [div().text_color(t.dim).child("No agents installed.")])))
       .when(modes.length > 0, (el) => el.child(line("Mode", ...modes.map((m) => this.chip(t, `md-${m.name}`, m.name, m === mode, () => { this.modeByAgent = { ...this.modeByAgent, [agent.key]: m.name }; })))))
