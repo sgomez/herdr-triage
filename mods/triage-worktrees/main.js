@@ -3,7 +3,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, panes, focused, exec, run, theme, layout, shared, setShared } from "herdr";
+import { spaces, panes, terminals, focused, exec, run, theme, window, layout, shared, setShared } from "herdr";
 import { parseWorktrees, STATS, parseStats, ready, ago } from "./lib.js";
 import { shown } from "./layout.js";
 
@@ -29,13 +29,17 @@ export default class TriageWorktrees extends View {
   init(_props, cx) {
     this.confirm = null;
     this.errors = {};
-    cx.timer.every(30000, (cx) => this.load(cx));
+    this.closing = {};
+    // Behind another panel it only feeds the badge, so every five minutes is enough.
+    cx.timer.every(30000, (cx) => {
+      if (window()?.visible !== false && Date.now() - this.loaded >= (visible() ? 29000 : 299000)) this.load(cx);
+    });
   }
 
   load(cx) {
     const loc = location(), context = JSON.stringify(loc);
     if (!loc.cwd || this.loading) return;
-    this.loading = true;
+    this.loading = true; this.loaded = Date.now();
     cx.spawn(async (cx) => {
       try {
         const git = (args, cwd = loc.cwd) => exec("git", ["--no-optional-locks", ...args], { cwd, on: loc.on });
@@ -74,20 +78,32 @@ export default class TriageWorktrees extends View {
   open(w) {
     const s = spaceOf(w.path, this.loc.on);
     if (s) run("space.select", { id: s.id });
-    else run("space.new", { folder: w.path, machine: this.loc.on ?? undefined });
+    else run("space.new", { folder: w.path, machine: this.loc.on ?? "" });
   }
 
   remove(cx, w) {
     this.busy = w.path; this.confirm = null; delete this.errors[w.path];
     cx.spawn(async (cx) => {
       try {
-        const git = (args) => exec("git", args, { cwd: this.main, on: this.loc.on });
+        const git = (args, timeout) => exec("git", args, { cwd: this.main, on: this.loc.on, timeout });
         // It may have changed since the list was read.
         const status = await exec("git", ["--no-optional-locks", "status", "--porcelain"], { cwd: w.path, on: this.loc.on });
         if (status.code !== 0 || status.stdout.trim()) throw new Error("It has uncommitted changes now.");
         const s = spaceOf(w.path, this.loc.on);
-        if (s) run("space.close", { id: s.id, confirmed: true });
-        const r = await git(["worktree", "remove", w.path]);
+        if (s) {
+          const tabs = new Set(s.tabs.map((tab) => tab.id));
+          this.closing[w.path] = panes().filter((p) => p.terminal && tabs.has(p.tab)).map((p) => p.terminal);
+          run("space.close", { id: s.id, confirmed: true });
+        }
+        // space.close only queues the kills, and a program still writing would leave a half-deleted folder.
+        // Kept for a retry, when the space is already gone.
+        const closing = this.closing[w.path] ?? [], deadline = Date.now() + 10000;
+        while (terminals().some((k) => k.state === "live" && closing.includes(k.address))) {
+          if (Date.now() >= deadline) throw new Error("Its terminals haven't stopped yet. Try again.");
+          await cx.sleep(50);
+        }
+        delete this.closing[w.path];
+        const r = await git(["worktree", "remove", w.path], 600000);
         if (r.code !== 0) throw new Error((r.stderr ?? "").trim() || "git worktree remove failed.");
         // -D: a squash-merged branch isn't merged as far as git knows; ready() already checked.
         const b = await git(["branch", "-D", w.branch]);
@@ -137,6 +153,7 @@ export default class TriageWorktrees extends View {
     const t = theme();
     const loc = location(), context = JSON.stringify(loc);
     if (context !== this.context) { this.context = context; this.loc = loc; this.list = null; this.confirm = null; this.error = null; this.load(cx); }
+    else if (window()?.visible !== false && visible() && Date.now() - this.loaded >= 30000) this.load(cx);
     const frame = v_flex().id("worktrees").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background)
       .border_1().border_color(t.border).text_color(t.foreground).text_size(13);
     const section = (label) => div().px(8).pt(10).pb(4).text_size(10.5).font_semibold().text_color(t.dim).child(label);

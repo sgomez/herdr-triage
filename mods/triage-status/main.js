@@ -21,13 +21,13 @@ function badge(mod, count, tone) {
 
 export default class TriageStatus extends View {
   init(_props, cx) {
-    cx.timer.every(10000, (cx) => this.refresh(cx));
+    cx.timer.every(10000, (cx) => { if (window()?.visible !== false) this.refresh(cx); });
   }
 
   refresh(cx) {
     const { cwd, on } = location(), context = JSON.stringify({ cwd, on });
     if (!cwd || this.loading) return;
-    this.loading = true;
+    this.loading = true; this.loaded = Date.now();
     cx.spawn(async (cx) => {
       try {
         const r = await exec("git", ["--no-optional-locks", "status", "--porcelain=v1", "-b"], { cwd, on });
@@ -43,6 +43,7 @@ export default class TriageStatus extends View {
     const t = theme();
     const context = JSON.stringify(location());
     if (context !== this.context) { this.context = context; this.git = null; this.refresh(cx); }
+    else if (window()?.visible !== false && Date.now() - this.loaded >= 10000) this.refresh(cx);
     const live = terminals().filter((k) => k.state === "live");
     const blocked = live.filter((k) => k.status === "blocked" || k.status === "error").length;
     const list = agents();

@@ -83,8 +83,12 @@ test("slugs are short, lowercase and trimmed", () => {
 });
 
 test("worktrees go where Herdr's own dialog puts them", () => {
-  assert.equal(launch.worktreePath("/home/u", "/src/app/.git", "issue-1/fix login"), "/home/u/.herdr/worktrees/app/issue-1-fix-login");
-  assert.equal(launch.worktreePath("/home/u", "/src/app.git", "main"), "/home/u/.herdr/worktrees/app.git/main");
+  assert.equal(launch.worktreePath("/home/u/.herdr/worktrees", "/src/app/.git", "issue-1/fix login"), "/home/u/.herdr/worktrees/app/issue-1-fix-login");
+  assert.equal(launch.worktreePath("/w", "/src/app.git", "main"), "/w/app.git/main");
+  assert.equal(launch.worktreeRoot(undefined, "/home/u"), "/home/u/.herdr/worktrees");
+  assert.equal(launch.worktreeRoot("~/trees/", "/home/u"), "/home/u/trees");
+  assert.equal(launch.worktreeRoot("/data/trees", "/home/u"), "/data/trees");
+  for (const bad of ["trees", "~other/x", "", 3]) assert.throws(() => launch.worktreeRoot(bad, "/home/u"));
 });
 
 test("git status: branch, ahead/behind and changed files", () => {
