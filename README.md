@@ -6,8 +6,8 @@ Triage is a [Herdr](https://herdr.dev) layout for running many coding agents at 
 
 ## Features
 
-- **Needs you.** Every blocked or failed agent, local or on another machine, sub-agents included, with how long it has waited and what it asked. `⌘⇧J` jumps to the next one. Mark one as seen to set it aside until its state changes again. On macOS, the Dock icon shows how many are waiting.
-- **Spaces and tabs in a stable order.** Agents don't move around as they change state. Pin a tab to the top, snooze it for an hour or until tomorrow (a block wakes it), or archive it. Sub-agents hang under their parent with their own icon.
+- **Needs you.** Every blocked or failed agent, local or on another machine, sub-agents included, with how long it has waited and what it asked. `⌘⇧J`, or the command palette, jumps to the next one. Mark one as seen to set it aside until its state changes again. On macOS, the Dock icon shows how many are waiting.
+- **Spaces and tabs in a stable order.** Agents don't move around as they change state. Pin a tab to the top, snooze it for an hour or until tomorrow (a block wakes it), or archive it. Sub-agents hang under their parent, folded to a "+N" with their most urgent state; click it to see them, or have them always shown in Settings › Look.
 - **Worktrees under their repo.** A space opened in a worktree nests under its repo's main checkout. Folded, the checkout shows "+N worktrees" and the most urgent state among them.
 - **Reply.** The last 40 lines of the selected agent's screen, a box to answer it, Press Enter for approvals and Interrupt.
 - **History.** The focused folder's commits as a graph with curved, colored lanes; conventional commit types, pull requests, branches and tags as labels; this branch or all of them, and a filter. Click a commit for its message and files, and a file for its diff.
@@ -30,7 +30,7 @@ GitHub data comes from the [GitHub CLI](https://cli.github.com) and is cached fo
 
 You need Herdr and `gh`, logged in with `gh auth login`.
 
-Clone this repository and link the mods into Herdr's home, so a `git pull` updates them:
+Clone this repository and link the mods into Herdr's home:
 
 ```sh
 git clone https://github.com/sgomez/herdr-triage.git ~/src/herdr-triage
@@ -38,6 +38,14 @@ cd ~/src/herdr-triage
 for m in mods/*; do ln -s "$PWD/$m" ~/.config/herdr-app/mods/; done
 cp layouts/triage.json layouts/triage.svg ~/.config/herdr-app/layouts/
 herdr-app do layout.switch --name triage
+```
+
+To update, pull, copy the layout again and touch the links, since Herdr doesn't see changes behind them:
+
+```sh
+git pull
+cp layouts/triage.json layouts/triage.svg ~/.config/herdr-app/layouts/
+touch -h ~/.config/herdr-app/mods/triage*
 ```
 
 Then merge `keys.json` into `~/.config/herdr-app/keys.json`: it adds `⌘⇧J` (next blocked), `⌘⇧U` (next done) and `⌘⇧R` (side panel) to this layout only. `ctrl-shift-l` switches back to any other layout.

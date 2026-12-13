@@ -3,8 +3,8 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, spaces, panes, run, hc, exec, layout, window, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, nextCommand, setBadge } from "herdr";
-import { rank, machineOf, qualify, clean, firstLine, duration } from "./lib.js";
+import { agents, terminals, spaces, panes, run, hc, exec, layout, window, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, nextCommand, setBadge, layoutOptions } from "herdr";
+import { rank, machineOf, qualify, clean, firstLine, duration, descendants, groupState } from "./lib.js";
 import { reveal, stackTabs } from "./layout.js";
 
 const ICON = (n) => `mods/workspace-chrome/${n}.svg`;
@@ -64,6 +64,8 @@ export default class Triage extends View {
     this.folded = new Set(["snoozed", "archived"]);
     // When each terminal entered its current state; status_ms can lag, so we keep our own.
     this.since = JSON.parse(localStorage.getItem("since") ?? "{}");
+    // Sub-agents folded or unfolded by hand; the rest follow the layout's "helpers" option.
+    this.helpers = JSON.parse(localStorage.getItem("helpers") ?? "{}");
     this.machines = [];
     this.repos = {};
     const loadMachines = () => cx.spawn(async (cx) => {
@@ -249,6 +251,27 @@ export default class Triage extends View {
         .child(mark(t, st)), ...subRows(k.address, depth + 1)];
     });
 
+    const helpersFolded = (addr) => this.helpers[addr] ?? layoutOptions().helpers === "folded";
+    const helpersChip = (addr) => {
+      const subs = descendants(live, addr), folded = helpersFolded(addr);
+      if (!subs.length) return null;
+      const state = folded ? groupState(subs) : null;
+      return h_flex().id(`helpers-${addr}`).flex_none().h(18).px(4).gap(3).items_center().rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(folded ? "Show sub-agents" : "Hide sub-agents")
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          const alive = new Set(live.map((k) => k.address));
+          this.helpers = Object.fromEntries(Object.entries({ ...this.helpers, [addr]: !folded }).filter(([a]) => alive.has(a)));
+          localStorage.setItem("helpers", JSON.stringify(this.helpers));
+          cx.notify();
+        })
+        .child(svg(ICON(folded ? "chevron-right" : "chevron-down")).size(10).flex_none())
+        .child(folded ? `+${subs.length}` : String(subs.length))
+        .when(Boolean(state), (el) => el.child(mark(t, state)));
+    };
+    // Built even when folded: it also puts them in the order next-done follows.
+    const helperRows = (addr, depth) => { const rows = subRows(addr, depth); return helpersFolded(addr) ? [] : rows; };
+
     const tabRows = (tab, space, withSpace) => {
       const mine = ags.filter((a) => a.tab === tab.id);
       const lead = mine[0];
@@ -256,6 +279,7 @@ export default class Triage extends View {
       const unread = mine.some((a) => a.status === "done");
       const when = tab.changed_at ? now - tab.changed_at : null;
       const name = tabTitle(tab, lead);
+      const chip = mine.length === 1 ? helpersChip(lead.address) : null;
       const row = h_flex().id(`tab-${tab.id}`).h(30).flex_none().px(8).gap(8).items_center().rounded(8).cursor_pointer()
         .when(focusedTab, (el) => el.bg(t.selected))
         .hover((s) => s.bg(t.hover))
@@ -270,6 +294,7 @@ export default class Triage extends View {
           .child(div().min_w(0).truncate().text_color(lead && lead.status !== "idle" ? t.foreground : t.muted)
             .when(unread, (el) => el.font_semibold()).child(name))
           .when(withSpace, (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${space.name}`))))
+        .when(Boolean(chip), (el) => el.child(chip))
         .when(this.hovered === tab.id, (el) => el.child(actions(tab, space)))
         .when(this.hovered !== tab.id && when !== null && Boolean(tab.status), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(when))))
         .child(mark(t, tab.status));
@@ -277,17 +302,19 @@ export default class Triage extends View {
       if (mine.length > 1) {
         for (const a of mine) {
           order.push(a.address);
+          const own = helpersChip(a.address);
           rows.push(h_flex().id(`ag-${a.address}`).h(26).flex_none().pl(28).pr(8).gap(7).items_center().rounded(7).text_size(12.5)
             .cursor_pointer().when(a.focused, (el) => el.bg(t.raised)).hover((s) => s.bg(t.hover))
             .on_click(() => this.pick(a.address))
             .child(icon(a.program, 13, t.foreground) ?? div())
             .child(div().flex_1().min_w(0).truncate().text_color(t.muted).when(a.status === "done", (el) => el.font_semibold()).child(clean(a.title) || a.program?.name || a.address))
+            .when(Boolean(own), (el) => el.child(own))
             .child(mark(t, a.status)));
-          rows.push(...subRows(a.address, 1));
+          rows.push(...helperRows(a.address, 1));
         }
       } else if (lead) {
         order.push(lead.address);
-        rows.push(...subRows(lead.address, 0));
+        rows.push(...helperRows(lead.address, 0));
       }
       return rows;
     };
