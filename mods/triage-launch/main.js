@@ -3,8 +3,8 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { spaces, run, theme, shared, setShared, knownAgents, closeOverlay, props, exec, layout } from "herdr";
-import { argsText, parseArgs, slugOf, fill, worktreePath } from "./lib.js";
+import { spaces, run, theme, shared, setShared, knownAgents, closeOverlay, props, exec, layout, appHome, readTextFile } from "herdr";
+import { argsText, parseArgs, slugOf, fill, worktreePath, worktreeRoot } from "./lib.js";
 
 const BUILTIN = {
   templates: [
@@ -42,8 +42,8 @@ const base = () => layoutDefaults() ?? BUILTIN;
 const SAMPLE = { number: 1615, title: "Fix login timeout", repo: "owner/repo", url: "https://github.com/owner/repo/issues/1615", slug: "fix-login-timeout" };
 const VARS = ["number", "title", "repo", "url", "slug", "branch"];
 
-async function git(cwd, args, on) {
-  const r = await exec("git", args, { cwd, on });
+async function git(cwd, args, on, timeout) {
+  const r = await exec("git", args, { cwd, on, timeout });
   return { ok: r.code === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? r.stdout ?? "").trim() };
 }
 
@@ -118,11 +118,13 @@ export default class TriageLaunch extends View {
         const main = common.out.endsWith("/.git") ? common.out.slice(0, -5) : common.out;
         const home = (await exec("sh", ["-c", 'printf %s "$HOME"'], { on })).stdout?.trim();
         if (!home) throw new Error("Couldn't find the home folder.");
-        const path = worktreePath(home, common.out, branch);
+        const raw = await readTextFile(`${appHome()}/settings.json`);
+        const root = worktreeRoot(raw === null ? undefined : JSON.parse(raw)?.worktrees?.directory, home);
+        const path = worktreePath(root, common.out, branch);
         const exists = await git(main, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`], on);
-        const add = await git(main, ["worktree", "add", ...(exists.ok ? [path, branch] : ["-b", branch, path])], on);
+        const add = await git(main, ["worktree", "add", ...(exists.ok ? [path, branch] : ["-b", branch, path])], on, 600_000);
         if (!add.ok) throw new Error(add.err || "git worktree add failed.");
-        run("space.new", { folder: path, machine: s.machine ?? undefined, argv, task });
+        run("space.new", { folder: path, machine: s.machine ?? "", argv, task });
         closeOverlay(props().overlay);
       } catch (e) {
         this.error = e.message ?? String(e);

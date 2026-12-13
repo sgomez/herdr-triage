@@ -30,9 +30,9 @@ State marks, shape as well as color: working is a spinning ring in `working`; bl
 - **Clicks.** Clicking a band row or an agent's tab focuses that agent and opens Reply on it. Clicking a tab without an agent selects it. Clicking a space header folds it. Right-click on a space or tab opens the shipped `menu` popup (`{tab: "space"|"tab", target}`).
 - **Hover.**
   - A tab row swaps its time for Pin, Snooze (a popup: 1 hour, this evening at 18:00 before 17:00, tomorrow at 9:00) and Archive (`tab.settle`).
-  - A band row shows ✓ "Mark as seen" (× to undo). Seen is stored as the time the state began, so it ends when the state changes.
+  - A band row shows ✓ "Mark as seen" (× to undo). Seen is stored as the time the state began, so it ends when the state changes. The unseen count is the Dock badge (`setBadge`), kept by a timer because hidden windows don't render.
   - A space header shows `+`. It selects the space, waits until it is active, then opens shipped `new-menu`. Waiting matters: `new-menu` looks up installed agents on the active space's machine as it opens.
-- **The Spaces `+`.** With connected remote machines, a popup offers "This computer" or each machine; otherwise it runs `space.new`.
+- **The Spaces `+`.** With connected remote machines, a popup offers "This computer" or each machine; otherwise it runs `space.new` here. This computer is `machine: ""`: without `machine`, a click uses the active space's.
 - **Snooze** wakes on its time, or when the tab blocks.
 - **Keys.** `⌘⇧J` focuses the next unseen blocked agent; `⌘⇧U` the next done one; `⌘⇧R` toggles the panel. All three are in `keys.json`, scoped to `layout:triage`.
 - **Rail.** Below 160 px wide the inbox draws a column: blocked agents first, then each tab as icon plus mark, with separators between spaces and a tooltip with the name. `»` at the bottom unfolds it to the width it had. The fold button and the rail agree with `workspace-chrome` because both go by the sidebar's width.
@@ -50,16 +50,16 @@ State marks, shape as well as color: working is a spinning ring in `working`; bl
   - Open or Mine, two lines each with labels and sub-issue progress. Issue numbers seen on the focused terminal's screen are listed on top.
   - The detail view renders body and the last five comments as Markdown. `#123` and links to this repo's issues open in place, with Back (`← #N`), and pull requests open in the browser. You can comment, assign yourself, remove labels, close and reopen.
   - "Hand to agent" drafts a message in Reply. "Start agent" opens the launcher.
-- **Worktrees** of the focused folder's repo, from `git worktree list` (the main checkout left out), newest commit first. Only git, never the GitHub API; refreshes every 30 s.
+- **Worktrees** of the focused folder's repo, from `git worktree list` (the main checkout left out), newest commit first. Only git, never the GitHub API; refreshes every 30 s, every 5 min behind another panel (for its badge).
   - Per worktree: branch, a dot coloured by its space's status if one is open, `↑ahead` `↓behind` against `origin/HEAD` (else `main` or `master`), uncommitted files, commits on no remote, last commit.
   - "Ready to remove" when nothing is lost: no uncommitted changes, no agent working or waiting in its space, not locked, and its commits are in base or its upstream is `[gone]` (deleted on the remote, which a squash merge leaves as the only trace). The rest are "In progress".
-  - A click goes to its space or opens one there. Remove asks inline, checks `git status` again, closes the space, runs `git worktree remove` (never forced) and `git branch -D`. The remote branch is never touched.
+  - A click goes to its space or opens one there. Remove asks inline, checks `git status` again, closes the space, waits for its terminals to stop, runs `git worktree remove` (never forced) and `git branch -D`. The remote branch is never touched.
   - Publishes `badge.triage-worktrees` with the ready count.
   - Lists are cached per folder and filter for five minutes (`localStorage`); Refresh forces a fetch.
 - **Launcher** (`triage-launch` as a dialog, props `{space, folder, issue}`):
   - Chips for agent (`knownAgents` on the space's machine), mode, Checkout or Worktree, and template; a branch field; a task textarea.
   - Checkout runs `tab.new {space, folder, argv, task, name: "#N"}`.
-  - Worktree finds the repo with `git rev-parse --git-common-dir` and `$HOME` on that machine, runs `git worktree add` (with `-b` for a new branch) into `~/.herdr/worktrees/<repo>/<branch>`, then `space.new {folder, machine, argv, task}`.
+  - Worktree finds the repo with `git rev-parse --git-common-dir` and `$HOME` on that machine, runs `git worktree add` (with `-b` for a new branch) into `<worktrees.directory>/<repo>/<branch>` (from `settings.json`, default `~/.herdr/worktrees`), then `space.new {folder, machine, argv, task}`.
   - Errors stay in the dialog. The last agent, mode per agent and template are remembered.
 - **Settings** (`triage-launch` with `props.settings`):
   - Templates: a list where ★ marks the default (first) and × deletes, plus one editor with name, message, variable chips and a live preview on a sample issue.
@@ -67,7 +67,7 @@ State marks, shape as well as color: working is a spinning ring in `working`; bl
   - The branch pattern with an example.
   - Every change saves at once to `shared("triage.launch")`. Each section has "Reset to defaults". A folded "Advanced: JSON" allows copy and paste.
   - Config precedence: shared, then the layout's `props.defaults`, then built-in.
-- **Status bar.** "N need you" and "N done" (click to jump), "N working", then the focused folder's branch, `↑ahead`, `↓behind` and `±changed` (click opens Review). Refreshes every 10 s.
+- **Status bar.** "N need you" and "N done" (click to jump), "N working", then the focused folder's branch, `↑ahead`, `↓behind` and `±changed` (click opens Review). Refreshes every 10 s. It and Worktrees pause while the window is hidden.
 - **Activity bar.** One 40 px icon per child of the stack in `props.stack`, Settings at the bottom; the shown one is in `foreground` with a 2 px `accent` left border, the rest `dim`. A tooltip names it and a click runs `layout.select`. A mod puts a count on its icon with `setShared("badge.<mod>", {count, tone})`, `tone` a theme color: a 15 px pill at the top right, `99+` above 99. The status bar publishes need you on Reply (`blocked`) and changed files on Review (`done`), Worktrees its ready count, only when they change, since every write re-renders all mods.
 
 ## Built from

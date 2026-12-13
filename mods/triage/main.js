@@ -3,7 +3,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, spaces, panes, run, hc, exec, layout, window, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, nextCommand } from "herdr";
+import { agents, terminals, spaces, panes, run, hc, exec, layout, window, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, nextCommand, setBadge } from "herdr";
 import { rank, machineOf, qualify, clean, firstLine, duration } from "./lib.js";
 import { reveal, stackTabs } from "./layout.js";
 
@@ -75,6 +75,8 @@ export default class Triage extends View {
     });
     loadMachines();
     cx.timer.every(30000, (cx) => { loadMachines(); cx.notify(); });
+    // Nothing renders while the window is hidden, which is when the Dock badge matters.
+    cx.timer.every(3000, () => this.badge());
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
@@ -86,6 +88,17 @@ export default class Triage extends View {
         cx.notify();
       }
     });
+  }
+
+  async close() {
+    if (!props()?.snooze && !props()?.newSpace) setBadge(null);
+  }
+
+  badge() {
+    const live = terminals().filter((k) => k.state === "live"), seen = shared("triage.seen") ?? {};
+    this.track(live, Date.now());
+    const n = live.filter((k) => (k.status === "blocked" || k.status === "error") && seen[k.address] !== this.since[k.address]?.at).length;
+    if (n !== this.badged) { this.badged = n; setBadge(n ? String(n) : null); }
   }
 
   // Which repo a space's folder belongs to, and whether it is that repo's main checkout.
@@ -139,13 +152,14 @@ export default class Triage extends View {
       })));
   }
 
+  // machine "" is this computer; left out, it is the active space's machine.
   newSpaceMenu(t) {
     const close = () => closeOverlay(props().overlay);
     const item = (id, ic, label, act) => h_flex().id(id).h(30).px(8).gap(8).rounded(7).items_center().text_color(t.foreground)
       .hover((el) => el.bg(t.hover)).on_click(() => { act(); close(); }).child(svg(ICON(ic)).size(13).flex_none()).child(div().truncate().child(label));
     return v_flex().w_full().p(5).bg(t.popover).text_size(12.8)
       .child(div().px(8).pt(4).pb(6).text_size(11).text_color(t.dim).child("New space on"))
-      .child(item("ns-local", "monitor", "This computer", () => run("space.new")))
+      .child(item("ns-local", "monitor", "This computer", () => run("space.new", { machine: "" })))
       .children(props().newSpace.map((m) => item(`ns-${m}`, "server", m, () => run("space.new", { machine: m }))));
   }
 
@@ -185,6 +199,7 @@ export default class Triage extends View {
     const keptSeen = Object.fromEntries(seenNeeds.map((n) => [n.address, seen[n.address]]));
     if (Object.keys(keptSeen).length !== Object.keys(seen).length) setShared("triage.seen", keptSeen);
     this.needs = needs;
+    this.badge();
 
     let pins = shared("triage.pins") ?? [];
     let snoozed = shared("triage.snoozed") ?? {};
@@ -420,7 +435,7 @@ export default class Triage extends View {
           .hover((st) => st.bg(t.hover).text_color(t.foreground)).tooltip("New space")
           .on_click(() => this.machines.length
             ? openOverlay({ mod: "triage", kind: "popup", width: 200, height: 70 + 30 * this.machines.length, props: { newSpace: this.machines } })
-            : run("space.new"))
+            : run("space.new", { machine: "" }))
           .child(svg(ICON("plus")).size(14))))
       .child(v_flex().id("inbox").flex_1().min_h(0).px(8).pb(8).overflow_y_scrollbar().children(list)
         .when(!all.length, (el) => el.child(div().p(8).text_size(12).text_color(t.dim).child("No spaces yet."))));

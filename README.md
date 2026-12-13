@@ -6,7 +6,7 @@ Triage is a [Herdr](https://herdr.dev) layout for running many coding agents at 
 
 ## Features
 
-- **Needs you.** Every blocked or failed agent, local or on another machine, sub-agents included, with how long it has waited and what it asked. `⌘⇧J` jumps to the next one. Mark one as seen to set it aside until its state changes again.
+- **Needs you.** Every blocked or failed agent, local or on another machine, sub-agents included, with how long it has waited and what it asked. `⌘⇧J` jumps to the next one. Mark one as seen to set it aside until its state changes again. On macOS, the Dock icon shows how many are waiting.
 - **Spaces and tabs in a stable order.** Agents don't move around as they change state. Pin a tab to the top, snooze it for an hour or until tomorrow (a block wakes it), or archive it. Sub-agents hang under their parent with their own icon.
 - **Worktrees under their repo.** A space opened in a worktree nests under its repo's main checkout. Folded, the checkout shows "+N worktrees" and the most urgent state among them.
 - **Reply.** The last 40 lines of the selected agent's screen, a box to answer it, Press Enter for approvals and Interrupt.
@@ -14,7 +14,7 @@ Triage is a [Herdr](https://herdr.dev) layout for running many coding agents at 
 - **PR & CI.** The current branch's pull request with its checks, failures first; then the repo's open pull requests, or yours.
 - **Issues.** The repo's open issues, or yours, two lines each with labels and sub-issue progress. The issue view renders Markdown, opens `#123` links in place, and lets you comment, assign yourself, edit labels, close and reopen.
 - **Worktrees.** The repo's worktrees with what's uncommitted or unpushed, and the ones safe to remove (merged, or their remote branch deleted) with a Remove button. Only git, no GitHub API calls.
-- **Start agent.** From an issue: pick the agent, its permission mode, a checkout or a new worktree, and a first message from a template. The worktree goes where Herdr's own worktree dialog puts them, `~/.herdr/worktrees/<repo>/<branch>`, on the space's machine.
+- **Start agent.** From an issue: pick the agent, its permission mode, a checkout or a new worktree, and a first message from a template. The worktree goes where Herdr's own worktree dialog puts them, `<worktrees.directory>/<repo>/<branch>` (`~/.herdr/worktrees` unless you set it in `settings.json`), on the space's machine.
 - **Settings.** Message templates with `{number}`, `{title}`, `{repo}`, `{url}`, `{slug}` and `{branch}`; permission modes per agent; the branch name pattern. Saved as you type.
 - **Status bar.** Counters for need you, done and working (the first two jump to the next one), and the focused folder's branch with ahead/behind and changed files.
 - **Rail.** Fold the sidebar to a column of icons and states.
