@@ -3,7 +3,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } from "gpui-base";
-import { spaces, panes, focused, exec, hc, run, theme, layout, window, setShared, openOverlay } from "herdr";
+import { spaces, panes, focused, exec, hc, run, theme, layout, window, shared, setShared, openOverlay } from "herdr";
 import { linkRefs, ago } from "./lib.js";
 import { shown, reveal } from "./layout.js";
 
@@ -39,6 +39,9 @@ export default class Issues extends View {
     this.label = InputState.new({ placeholder: "Add label" });
     this.label.on("submit", (_e, cx) => this.addLabel(cx));
     this.cache = readCache();
+    // The panel may be created by the very click that asks for an issue, so only an old one is skipped.
+    const ask = shared("triage.issue");
+    if (Date.now() - ask?.at > 5000) this.askedAt = ask.at;
     cx.timer.every(30000, (cx) => cx.notify());
     cx.timer.every(5000, (cx) => { if (visible()) this.scan(cx); });
   }
@@ -265,6 +268,9 @@ export default class Issues extends View {
     }
     if (visible() && !this.loading && Date.now() - (this.loaded ?? 0) > TTL) this.load(cx);
     if (loc.terminal !== this.loc?.terminal) { this.loc = loc; this.refs = []; this.scan(cx); }
+    // An issue picked in the Graph panel.
+    const ask = shared("triage.issue");
+    if (ask && ask.at !== this.askedAt) { this.askedAt = ask.at; if (ask.context === context) this.open(cx, ask.number); }
     const frame = v_flex().id("issues").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background)
       .border_1().border_color(t.border).text_color(t.foreground).text_size(13);
     if (this.selected) return frame.child(this.detailView(t, cx));

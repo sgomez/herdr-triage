@@ -13,12 +13,13 @@ Triage is a [Herdr](https://herdr.dev) layout for running many coding agents at 
 - **History.** The focused folder's commits as a graph with curved, colored lanes; conventional commit types, pull requests, branches and tags as labels; this branch or all of them, and a filter. Click a commit for its message and files, and a file for its diff.
 - **PR & CI.** The current branch's pull request with its checks, failures first; then the repo's open pull requests, or yours.
 - **Issues.** The repo's open issues, or yours, two lines each with labels and sub-issue progress. The issue view renders Markdown, opens `#123` links in place, and lets you comment, assign yourself, edit labels, close and reopen.
+- **Graph.** A spec's sub-issues as a dependency graph, blockers first: done, in review, with an agent on them, ready or blocked, and the one holding up the most, each with its labels. Click an issue to open it, or its agent to go there. Enlarge opens it over the window as cards, with the longest chain still to do marked. It works with any agent or skill: it reads GitHub's sub-issues and dependencies (or a "Blocked by" section), and matches agents by the issue number in their worktree's branch.
 - **Worktrees.** The repo's worktrees with what's uncommitted or unpushed, and the ones safe to remove (merged, or their remote branch deleted) with a Remove button. Only git, no GitHub API calls.
 - **Start agent.** From an issue: pick the agent, its permission mode, a checkout or a new worktree, and a first message from a template. The worktree goes where Herdr's own worktree dialog puts them, `<worktrees.directory>/<repo>/<branch>` (`~/.herdr/worktrees` unless you set it in `settings.json`), on the space's machine.
 - **Settings.** Message templates with `{number}`, `{title}`, `{repo}`, `{url}`, `{slug}` and `{branch}`; permission modes per agent; the branch name pattern. Saved as you type.
 - **Status bar.** Counters for need you, done and working (the first two jump to the next one), and the focused folder's branch with ahead/behind and changed files.
 - **Rail.** Fold the sidebar to a column of icons and states.
-- **Activity bar.** The side panel's sections as icons on its edge, with counts: agents waiting on Reply, changed files on Review, worktrees ready to remove.
+- **Activity bar.** The side panel's sections as icons on its edge, with counts: agents waiting on Reply, changed files on Review, issues being worked on on Graph, worktrees ready to remove.
 
 | Worktrees | Settings |
 |---|---|
@@ -68,7 +69,7 @@ The launcher reads its settings in this order: what the person saved in Settings
 
 Before you add it, know that these mods run programs:
 
-- `gh` for pull requests, checks and issues, and for the actions you take on them (comment, assign, label, close).
+- `gh` for pull requests, checks, issues and their dependencies, and for the actions you take on them (comment, assign, label, close).
 - `git` to read the branch, status and history, find each space's repo, and create worktrees (`git worktree add`).
 - `hc` (Herdr's CLI) to read agents' screens, send them text and keys, and list machines.
 - `open` or `xdg-open` for links that leave the app.

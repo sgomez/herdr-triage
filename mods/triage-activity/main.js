@@ -11,7 +11,7 @@ const ICONS = {
   changes: "mods/workspace-chrome/git-compare.svg",
   "triage-history": "mods/workspace-chrome/clock.svg",
   "triage-pr": "mods/triage-activity/pr.svg",
-  "triage-issues": "mods/triage-activity/issues.svg", "triage-worktrees": "mods/triage-activity/worktree.svg",
+  "triage-issues": "mods/triage-activity/issues.svg", "triage-graph": "mods/triage-activity/graph.svg", "triage-worktrees": "mods/triage-activity/worktree.svg",
   files: "mods/triage-activity/code.svg",
 };
 const SETTINGS = "mods/workspace-chrome/settings.svg";
