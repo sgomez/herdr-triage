@@ -1,0 +1,178 @@
+// Pure helpers, kept apart from main.js so they can be tested outside Herdr.
+
+const ISSUE = `fragment I on Issue { number title url state body labels(first: 10) { nodes { name color } } repository { nameWithOwner }
+  blockedBy(first: 50) { nodes { number state repository { nameWithOwner } } } }`;
+
+export const OVERVIEW = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
+  nameWithOwner defaultBranchRef { name }
+  issues(first: 100, states: OPEN, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...I parent { number } subIssuesSummary { total } } }
+  pullRequests(first: 50, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { number url state isDraft body baseRefName headRefName
+    commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }
+${ISSUE}`;
+
+export const CHILDREN = `query($owner: String!, $name: String!, $spec: Int!) { repository(owner: $owner, name: $name) {
+  issue(number: $spec) { subIssues(first: 100) { totalCount nodes { ...I } } } } }
+${ISSUE}`;
+
+// The #refs under a "Blocked by" heading, for repos that don't use GitHub's dependencies.
+export function bodyBlockers(body) {
+  const refs = [];
+  let inside = false;
+  for (const line of (body ?? "").split("\n")) {
+    if (/^#+\s/.test(line)) inside = /^#+\s*blocked by\b/i.test(line);
+    else if (inside) refs.push(...[...line.matchAll(/(?<![\w/])#(\d+)\b/g)].map((m) => Number(m[1])));
+  }
+  return [...new Set(refs)];
+}
+
+// "wayfinder:research" reads as "research"; the whole name goes in the tooltip.
+export const shortLabel = (name) => name.split(":").pop().trim() || name;
+
+// Labels that share a GitHub color get one each from the palette, by name order, so they can be told apart.
+export function labelColors(issues, palette) {
+  const colors = new Map(issues.flatMap((i) => i.labels.map((l) => [l.name, `#${l.color}`])));
+  const all = [...colors.values()], shared = [...colors.keys()].filter((n) => all.filter((c) => c === colors.get(n)).length > 1).sort();
+  shared.forEach((n, i) => colors.set(n, palette[i % palette.length]));
+  return colors;
+}
+
+// Drops the body, which is only needed for its refs, so the cache stays small.
+// `blockers` maps each number in this repo to whether it's open, null if only the body says so.
+export function parseIssue(n) {
+  const repo = n.repository.nameWithOwner, blockers = {}, foreign = [];
+  for (const r of bodyBlockers(n.body)) if (r !== n.number) blockers[r] = null;
+  for (const b of n.blockedBy?.nodes ?? []) {
+    if (b.repository.nameWithOwner === repo) blockers[b.number] = b.state === "OPEN";
+    else if (b.state === "OPEN") foreign.push(`${b.repository.nameWithOwner}#${b.number}`);
+  }
+  return { number: n.number, title: n.title, url: n.url, repo, open: n.state === "OPEN", blockers, foreign,
+    labels: n.labels?.nodes ?? [], parent: n.parent?.number ?? null, subs: n.subIssuesSummary?.total ?? 0 };
+}
+
+// The issue a branch is named after, as a list of one or none: issue-12-x, gh-12, feat/12-x, x-12.
+export function branchIssues(branch) {
+  const n = [/(?:^|[/_-])(?:issues?|gh)[-_/]?(\d+)(?!\d)/i, /(?:^|\/)(\d+)(?:[-_]|$)/, /[-_](\d+)$/]
+    .map((re) => re.exec(branch ?? "")?.[1]).find(Boolean);
+  return n ? [Number(n)] : [];
+}
+
+// GitHub links a PR to its issue only when it goes to the default branch, so this reads the body and the branch.
+export function parsePr(p, base) {
+  const closes = [...(p.body ?? "").matchAll(/(?<![a-z])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b/gi)].map((m) => Number(m[1]));
+  return { number: p.number, url: p.url, state: p.state, draft: p.isDraft, toBase: p.baseRefName === base,
+    ci: p.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? null,
+    issues: closes.length ? [...new Set(closes)] : branchIssues(p.headRefName) };
+}
+
+// `git worktree list --porcelain`: one block per checkout, the main one first.
+export function parseWorktrees(stdout) {
+  return stdout.split("\n\n").filter((b) => b.trim()).map((block, i) => {
+    const w = { path: null, branch: null, main: i === 0, locked: false, prunable: false };
+    for (const line of block.split("\n")) {
+      const [key, ...rest] = line.split(" "), value = rest.join(" ");
+      if (key === "worktree") w.path = value;
+      else if (key === "branch") w.branch = value.replace(/^refs\/heads\//, "");
+      else if (key === "locked") w.locked = true;
+      else if (key === "prunable") w.prunable = true;
+    }
+    return w;
+  });
+}
+
+// Which issue each live agent is on: by its worktree's branch, or by a tab the launcher named "#N".
+// `terms` are { address, cwd, status, tab }; the result maps a number to its agents, most urgent first.
+const URGENCY = { blocked: 3, error: 3, working: 2 };
+export function agentsByIssue(terms, trees) {
+  const by = {};
+  for (const k of terms) {
+    const tree = trees.filter((w) => k.cwd === w.path || k.cwd?.startsWith(`${w.path}/`)).sort((a, b) => b.path.length - a.path.length)[0];
+    if (!tree) continue;
+    const tab = /^#(\d+)$/.exec(k.tab ?? "");
+    for (const n of tab ? [Number(tab[1])] : branchIssues(tree.branch)) (by[n] ??= []).push(k);
+  }
+  for (const list of Object.values(by)) list.sort((a, b) => (URGENCY[b.status] ?? 0) - (URGENCY[a.status] ?? 0));
+  return by;
+}
+
+export const needsYou = (k) => k?.status === "blocked" || k?.status === "error";
+export const busy = (k) => k?.status === "working" || needsYou(k);
+
+// Each issue with its state: done, needs, working, review, idle (an agent that stopped without a PR), ready or blocked.
+// `waits`: what still blocks it. `frees`: how many issues have nothing else left to wait for.
+export function states(issues, { prs = [], agents = {}, open = new Set() } = {}) {
+  const prOf = (n) => prs.find((p) => p.state === "OPEN" && p.issues.includes(n));
+  // Merged into an integration branch: GitHub closes the issue only when that reaches the default branch.
+  const merged = (n) => prs.some((p) => p.state === "MERGED" && !p.toBase && p.issues.includes(n)) && !prOf(n);
+  const here = new Map(issues.map((i) => [i.number, i]));
+  const done = (n) => { const i = here.get(n); return i ? !i.open || merged(n) : merged(n); };
+  const rows = issues.map((i) => {
+    const waits = Object.entries(i.blockers).map(([n, isOpen]) => [Number(n), isOpen])
+      .filter(([n, isOpen]) => !done(n) && (here.has(n) || (isOpen ?? open.has(n)))).map(([n]) => n);
+    const agent = agents[i.number]?.[0] ?? null, pr = prOf(i.number) ?? null;
+    const state = done(i.number) ? "done" : needsYou(agent) ? "needs" : agent?.status === "working" ? "working"
+      : pr ? "review" : agent ? "idle" : waits.length || i.foreign.length ? "blocked" : "ready";
+    return { ...i, state, waits, agent, pr };
+  });
+  const frees = {};
+  for (const r of rows) if (r.state === "blocked" && r.waits.length === 1 && !r.foreign.length) frees[r.waits[0]] = (frees[r.waits[0]] ?? 0) + 1;
+  return rows.map((r) => ({ ...r, frees: frees[r.number] ?? 0 }));
+}
+
+// Blockers before what they block, lowest number first. `below`: the rows each one leads to,
+// leaving out those it already reaches through another, so the lanes stay readable.
+export function order(rows) {
+  const by = new Map(rows.map((r) => [r.number, r]));
+  const left = new Map(rows.map((r) => [r.number, Object.keys(r.blockers).map(Number).filter((n) => by.has(n))]));
+  const out = [], placed = new Set();
+  while (left.size) {
+    const numbers = [...left.keys()].sort((a, b) => a - b);
+    // A cycle leaves none free: take the lowest, and the edge back up isn't drawn.
+    const n = numbers.find((x) => left.get(x).every((b) => placed.has(b))) ?? numbers[0];
+    left.delete(n); placed.add(n); out.push(by.get(n));
+  }
+  const at = new Map(out.map((r, i) => [r.number, i]));
+  const direct = new Map(out.map((r) => [r.number, []]));
+  for (const r of out) for (const b of Object.keys(r.blockers).map(Number)) if (at.has(b) && at.get(b) < at.get(r.number)) direct.get(b).push(r.number);
+  const reach = new Map();
+  for (const r of [...out].reverse()) reach.set(r.number, new Set(direct.get(r.number).flatMap((n) => [n, ...reach.get(n)])));
+  return out.map((r) => {
+    const next = direct.get(r.number);
+    return { ...r, below: next.filter((n) => !next.some((m) => m !== n && reach.get(m).has(n))) };
+  });
+}
+
+// Lanes as in triage-history, read from the blockers down: each row leads to the ones in `below`.
+export function lanes(rows) {
+  let open = [], next = 0;
+  const slot = () => { const i = open.indexOf(null); return i < 0 ? open.length : i; };
+  return rows.map((r) => {
+    let lane = open.findIndex((o) => o?.to === r.number);
+    const color = lane < 0 ? next++ : open[lane].color;
+    if (lane < 0) lane = slot();
+    const joins = [];
+    const top = open.flatMap((o, i) => (o && (o.to !== r.number || i === lane) ? [{ lane: i, color: o.color }] : []));
+    open = open.map((o, i) => (o?.to === r.number && i !== lane ? (joins.push({ lane: i, color: o.color, dir: "in" }), null) : o));
+    open[lane] = r.below.length ? { to: r.below[0], color } : null;
+    const fresh = new Set();
+    for (const n of r.below.slice(1)) {
+      let j = open.findIndex((o) => o?.to === n);
+      if (j < 0) { j = slot(); open[j] = { to: n, color: next++ }; fresh.add(j); }
+      joins.push({ lane: j, color: open[j].color, dir: "out" });
+    }
+    while (open.length && open[open.length - 1] === null) open.pop();
+    const bottom = open.flatMap((o, i) => (o && !fresh.has(i) ? [{ lane: i, color: o.color }] : []));
+    return { lane, color, top, bottom, joins, width: Math.max(lane, ...[...top, ...bottom, ...joins].map((l) => l.lane)) + 1 };
+  });
+}
+
+// Open issues split into specs (with sub-issues) and the rest that hang from none of them.
+export function groups(issues) {
+  const specs = issues.filter((i) => i.subs > 0), numbers = new Set(specs.map((s) => s.number));
+  return { specs, loose: issues.filter((i) => !i.subs && !numbers.has(i.parent)) };
+}
+
+// The spec to show unless one was picked: one with an agent on it or on its sub-issues, else the latest updated.
+export function pickSpec({ specs, issues, agents }) {
+  const active = (n) => agents[n]?.some(busy);
+  return (specs.find((s) => active(s.number) || issues.some((i) => i.parent === s.number && active(i.number))) ?? specs[0])?.number ?? 0;
+}

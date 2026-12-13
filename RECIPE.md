@@ -19,7 +19,7 @@ Left to right:
 2. **Work column.**
    - **Tabs** (42 px): shipped `tabs`.
    - **Main**: the terminals.
-   - **Side panel** (420 px, hidden by default, toggled with `⌘⇧R`): a stack of Reply, Review (shipped `changes`), History, PR & CI, Issues, Files (shipped `files`) and Settings, with no header. On its right, a 40 px activity bar switches them.
+   - **Side panel** (420 px, hidden by default, toggled with `⌘⇧R`): a stack of Reply, Review (shipped `changes`), History, PR & CI, Issues, Graph, Worktrees, Files (shipped `files`) and Settings, with no header. On its right, a 40 px activity bar switches them.
    - **Status bar** (28 px): `triage-status`.
 
 State marks, shape as well as color: working is a spinning ring in `working`; blocked is a rounded square with `!` (`×` for error) on `blocked` at 15% alpha; done is a filled dot in `done`; idle is a hollow ring.
@@ -51,6 +51,14 @@ State marks, shape as well as color: working is a spinning ring in `working`; bl
   - Open or Mine, two lines each with labels and sub-issue progress. Issue numbers seen on the focused terminal's screen are listed on top.
   - The detail view renders body and the last five comments as Markdown. `#123` and links to this repo's issues open in place, with Back (`← #N`), and pull requests open in the browser. You can comment, assign yourself, remove labels, close and reopen.
   - "Hand to agent" drafts a message in Reply. "Start agent" opens the launcher.
+- **Graph** shows one spec of the focused repo: an open issue with sub-issues, picked by chip (remembered per repo; by default one with an agent on it), or "Others", the open issues in none.
+  - Two `gh api graphql` calls (about 4 points): open issues and the last 50 pull requests, then the spec's sub-issues. Every minute while an agent is on an issue, else every five, and only while shown.
+  - Rows go from blockers to what they block, lowest number first, with History's lanes. An edge implied by others isn't drawn. Blockers are GitHub's dependencies plus the `#refs` under a "Blocked by" heading.
+  - State, first that applies: done (closed, or its pull request merged into a branch other than the default), needs you, working, in review (open pull request), agent stopped, blocked, ready. A pull request is matched by `Closes #N` in its body, else by its branch, since GitHub links only those into the default branch.
+  - An agent is on an issue if its folder is in a worktree whose branch carries the number (`issue-12-x`, `feat/12-x`, `x-12`), or its tab is named `#12`.
+  - Each row shows up to two labels without their prefix ("wayfinder:research" reads "research"); the tooltip has them whole. Labels in the spec that share a GitHub color get a different one each.
+  - "frees N" marks an issue that is all that N others wait for. The agent chip goes to it; the PR chip opens the browser; the row opens the issue in Issues (`shared("triage.issue")`).
+  - Publishes `badge.triage-graph` with the issues being worked on, in `blocked` if one needs you.
 - **Worktrees** of the focused folder's repo, from `git worktree list` (the main checkout left out), newest commit first. Only git, never the GitHub API; refreshes every 30 s, every 5 min behind another panel (for its badge).
   - Per worktree: branch, a dot coloured by its space's status if one is open, `↑ahead` `↓behind` against `origin/HEAD` (else `main` or `master`), uncommitted files, commits on no remote, last commit.
   - "Ready to remove" when nothing is lost: no uncommitted changes, no agent working or waiting in its space, not locked, and its commits are in base or its upstream is `[gone]` (deleted on the remote, which a squash merge leaves as the only trace). The rest are "In progress".
@@ -69,7 +77,7 @@ State marks, shape as well as color: working is a spinning ring in `working`; bl
   - Every change saves at once to `shared("triage.launch")`. Each section has "Reset to defaults". A folded "Advanced: JSON" allows copy and paste.
   - Config precedence: shared, then the layout's `props.defaults`, then built-in.
 - **Status bar.** "N need you" and "N done" (click to jump), "N working", then the focused folder's branch, `↑ahead`, `↓behind` and `±changed` (click opens Review). Refreshes every 10 s. It and Worktrees pause while the window is hidden.
-- **Activity bar.** One 40 px icon per child of the stack in `props.stack`, Settings at the bottom; the shown one is in `foreground` with a 2 px `accent` left border, the rest `dim`. A tooltip names it and a click runs `layout.select`. A mod puts a count on its icon with `setShared("badge.<mod>", {count, tone})`, `tone` a theme color: a 15 px pill at the top right, `99+` above 99. The status bar publishes need you on Reply (`blocked`) and changed files on Review (`done`), Worktrees its ready count, only when they change, since every write re-renders all mods.
+- **Activity bar.** One 40 px icon per child of the stack in `props.stack`, Settings at the bottom; the shown one is in `foreground` with a 2 px `accent` left border, the rest `dim`. A tooltip names it and a click runs `layout.select`. A mod puts a count on its icon with `setShared("badge.<mod>", {count, tone})`, `tone` a theme color: a 15 px pill at the top right, `99+` above 99. The status bar publishes need you on Reply (`blocked`) and changed files on Review (`done`), Graph the issues being worked on, Worktrees its ready count, only when they change, since every write re-renders all mods.
 
 ## Built from
 
@@ -77,14 +85,14 @@ State marks, shape as well as color: working is a spinning ring in `working`; bl
   - `root` row: `sidebar` column (`brand`, `inbox`, `sidebar-footer`; `min` 44) and `work` column.
   - `work` holds `tabs`, a `work-body` row (`main`, then the `panel` row: the `panel-body` stack and `activity`) and `status`.
   - `titlebar: "none"`, macOS traffic lights at `[12, 16]`, preview `layouts/triage.svg`.
-- **Mods** here: `triage` (inbox; its popups are copies of itself with `props.snooze` or `props.newSpace`), `triage-reply`, `triage-history`, `triage-pr`, `triage-issues`, `triage-worktrees`, `triage-launch`, `triage-status`, `triage-activity` (its own Reply, PR, Issues, Worktrees and Files icons). Each has `"place": "none"`, and pure helpers in `lib.js`.
+- **Mods** here: `triage` (inbox; its popups are copies of itself with `props.snooze` or `props.newSpace`), `triage-reply`, `triage-history`, `triage-pr`, `triage-issues`, `triage-graph`, `triage-worktrees`, `triage-launch`, `triage-status`, `triage-activity` (its own Reply, PR, Issues, Graph, Worktrees and Files icons). Each has `"place": "none"`, and pure helpers in `lib.js`.
 - **Shipped mods**: `workspace-chrome` (brand, footer, and its SVG icons, used by path), `tabs`, `changes`, `files`, `menu`, `new-menu`.
 - **herdr**:
   - state: `agents`, `terminals`, `spaces`, `focused`, `panes`, `knownAgents`, `layout`, `shared`/`setShared`, `setAgentOrder`, `nextCommand`;
   - overlays: `openOverlay`/`closeOverlay`;
   - commands: `terminal.open`, `layout.select`, `layout.show`, `layout.toggle`, `layout.resize`, `space.select`, `space.new`, `tab.new`, `tab.select`, `tab.settle`, `tab.unsettle`, `terminal.peek`.
 - **Programs**: `gh`, `git`, `sh`, `hc`, `open`/`xdg-open`.
-- **Shared keys**: `triage.pins`, `triage.snoozed`, `triage.seen`, `triage.target`, `triage.draft`, `triage.launch`, `triage.launch.last`, `badge.<mod>`, and `workspace.panels`, to which the inbox adds `reply`, `history`, `pr`, `issues`, `worktrees` and `settings` so the shipped `tabs` restores them.
+- **Shared keys**: `triage.pins`, `triage.snoozed`, `triage.seen`, `triage.target`, `triage.draft`, `triage.issue`, `triage.launch`, `triage.launch.last`, `badge.<mod>`, and `workspace.panels`, to which the inbox adds `reply`, `history`, `pr`, `issues`, `graph`, `worktrees` and `settings` so the shipped `tabs` restores them.
 
 ## Watch out
 
@@ -109,6 +117,7 @@ State marks, shape as well as color: working is a spinning ring in `working`; bl
 - A blocked agent shows in the band with its wait time; `⌘⇧J` focuses it; "Mark as seen" moves it to "Seen" until it blocks again.
 - Reply shows the screen of an agent in another tab, leaves it out for one in front of you, and Send reaches both.
 - In a GitHub repo, Issues lists open issues, the detail renders Markdown, and `#N` in a body opens that issue with Back.
+- In a repo with an issue split into sub-issues, Graph draws them from blockers to blocked, and an agent in a worktree on `issue-N` marks that issue as working.
 - Start agent with Worktree creates `~/.herdr/worktrees/<repo>/<branch>` and a new space with the agent running the template, nested under the repo's checkout.
 - A template edited in Settings survives a restart.
 - In a git repo, History draws its commits with lanes; a click shows the files, and a file opens its diff to the right.
