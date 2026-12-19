@@ -20,7 +20,7 @@ function location() {
 }
 
 // Large view: cards between `min` and `max` wide, at least `gap` apart along the flow.
-const CARD = { h: 130, gap: 26, min: 116, max: 250 }, PAD = 24, GRID = 30;
+const CARD = { h: 130, low: 86, gap: 26, min: 116, max: 250 }, PAD = 24, GRID = 30;
 // A light is one dot of a trail lit at a time, with a shorter tail: `frames` runs natively, so nothing redraws for it.
 const STEP = 7, BEAT = 26, TICK = 42;
 const LIGHT = Array.from({ length: BEAT }, (_, phase) => Array.from({ length: BEAT }, (_, f) => ["●", "•", "·"][(f - phase + BEAT) % BEAT] ?? " "));
@@ -183,7 +183,9 @@ export default class TriageGraph extends View {
 
   // Drawn as in triage-history: 2 px divs and rounded corners, so they scale with the zoom.
   lines(row, r, width, color, t) {
-    const x = (i) => i * LANE + LANE / 2, half = ROW / 2, c = (l) => `${color(l.color)}99`;
+    // Past LANES they narrow instead of being cut off.
+    const lane = Math.min(LANE, LANES * LANE / width), dot = Math.min(DOT, lane);
+    const x = (i) => i * lane + lane / 2, half = ROW / 2, c = (l) => `${color(l.color)}99`;
     const v = (l, top) => div().absolute().left(x(l.lane) - LINE / 2).top(top).w(LINE).h(half).bg(c(l));
     const curve = (j) => {
       const right = j.lane > row.lane, dx = Math.abs(x(j.lane) - x(row.lane)), rad = Math.min(half, dx);
@@ -194,9 +196,9 @@ export default class TriageGraph extends View {
       return out ? box.border_l(LINE).rounded_tl(rad) : box.border_l(LINE).rounded_bl(rad);
     };
     const solid = ["done", "needs", "working", "review"].includes(r.state), tone = this.tone(t, r.state);
-    return div().relative().flex_none().w(width * LANE).h(ROW).overflow_hidden()
+    return div().relative().flex_none().w(width * lane).h(ROW).overflow_hidden()
       .children([...row.top.map((l) => v(l, 0)), ...row.bottom.map((l) => v(l, half)), ...row.joins.map(curve),
-        div().absolute().left(x(row.lane) - DOT / 2).top(half - DOT / 2).w(DOT).h(DOT).rounded(DOT)
+        div().absolute().left(x(row.lane) - dot / 2).top(half - dot / 2).w(dot).h(dot).rounded(dot)
           .bg(solid ? tone : t.background).when(!solid, (el) => el.border(2).border_color(tone))]);
   }
 
@@ -251,18 +253,18 @@ export default class TriageGraph extends View {
     return div().flex_none().w(10).h(10).rounded(10).when(solid, (el) => el.bg(tone)).when(!solid, (el) => el.border(2).border_color(tone));
   }
 
-  card(t, r, colors, w, onPath) {
+  card(t, r, colors, { w, h }, onPath) {
     const tone = r.goal && r.state === "blocked" ? t.foreground : this.tone(t, r.state), done = r.state === "done", live = r.goal || ["needs", "working", "review", "ready"].includes(r.state);
-    return v_flex().id(`k-${r.number}`).relative().w(w).h(CARD.h).flex_none().p(9).gap(5).rounded(10).overflow_hidden().cursor_pointer()
+    return v_flex().id(`k-${r.number}`).relative().w(w).h(h).flex_none().p(9).gap(5).rounded(10).overflow_hidden().cursor_pointer()
       .bg(t.surface).border_1().border_color(live ? tone : onPath ? t.muted : done ? `${t.ansi2}55` : t.border)
       .hover((s) => s.bg(t.hover)).tooltip(this.tip(r)).on_click(() => this.open(r.number))
-      .child(div().absolute().top(0).left(0).w(w).h(CARD.h).bg(tone).opacity(live ? 0.1 : done ? 0.05 : 0))
+      .child(div().absolute().top(0).left(0).w(w).h(h).bg(tone).opacity(live ? 0.1 : done ? 0.05 : 0))
       .child(h_flex().flex_none().h(16).gap(6).items_center()
         .child(this.mark(t, r, tone))
         .child(div().flex_1().text_size(12).font_semibold().text_color(tone).child(`#${r.number}`))
         .when(Boolean(r.goal), (el) => el.child(div().flex_none().text_size(10.5).font_semibold().text_color(t.foreground).child("goal")))
         .when(r.frees > 1, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.ansi3).child(`frees ${r.frees}`))))
-      .child(div().h(60).flex_none().overflow_hidden().whitespace_normal().text_size(11.5).line_height(1.3)
+      .child(div().h(Math.floor((h - 70) / 15) * 15).flex_none().overflow_hidden().whitespace_normal().text_size(11.5).line_height(1.3)
         .text_color(done ? t.muted : t.foreground).child(r.title))
       .child(h_flex().flex_none().h(18).gap(4).items_center().overflow_hidden()
         .children(this.chips(t, { ...r, frees: 0 }))
@@ -304,8 +306,10 @@ export default class TriageGraph extends View {
   grid(w, h) {
     const key = `${w}x${h}`;
     if (this.dots?.key === key) return this.dots.path;
-    const p = PathBuilder.fill();
-    for (let x = GRID / 2; x < w; x += GRID) for (let y = GRID / 2; y < h; y += GRID) p.add_polygon([[x, y], [x + 1.5, y], [x + 1.5, y + 1.5], [x, y + 1.5]], true);
+    // A dashed line per row: a polygon per dot takes longer than Herdr lets a render run in a large window.
+    const p = PathBuilder.stroke(1.5), end = GRID / 2 + Math.floor(w / GRID) * GRID;
+    for (let y = GRID / 2; y < h; y += GRID) { p.move_to(GRID / 2, y); p.line_to(end, y); }
+    p.dash_array([1.5, GRID - 1.5]);
     this.dots = { key, path: p.build() };
     return this.dots.path;
   }
@@ -330,12 +334,12 @@ export default class TriageGraph extends View {
           const r = by.get(c.number), tone = this.tone(t, r.state), glow = r.state === "working" || r.state === "needs";
           return div().id(`at-${c.number}`).absolute().left(x0 + c.left - (inn ? 0 : 36)).top(y0 + c.top).opacity(inn ? 1 : 0)
             .transition("left", { duration: 420, delay: c.layer * 55, easing: "ease-out" }).transition("opacity", { duration: 420, delay: c.layer * 55 })
-            .when(glow, (el) => el.child(div().absolute().left(-7).top(-7).w(d.size.w + 14).h(CARD.h + 14).rounded(16).bg(tone)
+            .when(glow, (el) => el.child(div().absolute().left(-7).top(-7).w(d.size.w + 14).h(d.size.h + 14).rounded(16).bg(tone)
               .loop("opacity", { from: 0.06, to: 0.38, period: r.state === "needs" ? 900 : 2200 })))
-            .child(this.card(t, r, colors, d.size.w, on.has(c.number)));
+            .child(this.card(t, r, colors, d.size, on.has(c.number)));
         }))))
       .when(alone, (el) => el.child(h_flex().flex_wrap().p(PAD).gap(14).w(view.w)
-        .children(g.alone.map((r) => this.card(t, r, colors, 210, false)))));
+        .children(g.alone.map((r) => this.card(t, r, colors, { w: 210, h: CARD.h }, false)))));
   }
 
   // The first draw leaves the cards out of place; the next one brings them in.
@@ -358,7 +362,7 @@ export default class TriageGraph extends View {
     const kept = this.hideDone ? all.filter((r) => r.state !== "done") : all;
     const rows = order(big() && head && all.length ? withGoal(kept, head) : kept), drawn = lanes(rows);
     const colors = labelColors(all, palette);
-    const width = Math.min(Math.max(1, ...drawn.map((l) => l.width)), LANES);
+    const width = Math.max(1, ...drawn.map((l) => l.width));
     const count = (...s) => all.filter((r) => s.includes(r.state)).length, done = count("done");
     const tab = (n, label, tip) => div().id(`sp-${n}`).flex_none().px(8).h(22).flex().items_center().rounded(6).text_size(11.5).cursor_pointer()
       .when(spec === n, (el) => el.bg(t.raised)).text_color(spec === n ? t.foreground : t.muted).tooltip(tip)

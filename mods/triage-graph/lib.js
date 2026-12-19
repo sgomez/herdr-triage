@@ -197,6 +197,7 @@ export function critical(rows) {
 
 // Lays rows from order() out in layers, each after all its blockers. `at` is a card's place across its layer, in cards;
 // an edge that skips layers keeps a slot in each (`via`) so it doesn't run under the cards. `alone`: the ones with no edges.
+const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
 const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 export function layered(rows) {
   const linked = new Set(rows.flatMap((r) => (r.below.length ? [r.number, ...r.below] : [])));
@@ -226,13 +227,16 @@ export function layered(rows) {
       l.sort((a, b) => want.get(a) - want.get(b)); number(l);
     }
   }
-  const at = new Map(index), gap = (a, b) => (typeof a === "number" && typeof b === "number" ? 1 : 0.6);
+  const at = new Map(index), gap = (a, b) => [0.18, 0.6, 1][(typeof a === "number") + (typeof b === "number")];
+  // No layer spreads past what the fullest one needs, so the graph is as short as it can be.
+  const starts = layers.map((l) => l.reduce((s, id, i) => [...s, i ? s[i - 1] + gap(l[i - 1], id) : 0], []));
+  const most = Math.max(0, ...starts.map((s) => s.at(-1)));
   for (let pass = 0; pass < 12; pass++) for (const l of pass % 2 ? [...layers].reverse() : layers) {
-    const want = l.map((id) => { const { up, down } = near.get(id); return mean([...up, ...down].map((n) => at.get(n))); });
+    const start = starts[layers.indexOf(l)], want = l.map((id) => { const { up, down } = near.get(id); return mean([...up, ...down].map((n) => at.get(n))); });
     const got = [];
     l.forEach((id, i) => got.push(i ? Math.max(want[i], got[i - 1] + gap(l[i - 1], id)) : want[i]));
     const shift = mean(want.map((w, i) => w - got[i]));
-    l.forEach((id, i) => at.set(id, got[i] + shift));
+    l.forEach((id, i) => at.set(id, clamp(got[i] + shift, start[i], most - start.at(-1) + start[i])));
   }
   const low = Math.min(...at.values()), place = (id) => at.get(id) - low;
   return {
@@ -243,11 +247,11 @@ export function layered(rows) {
   };
 }
 
-// Sizes the large graph to fill its room, left to right: `card` keeps its height, the rest stretches within limits.
-const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
-export function fit(g, room, { h, gap, min, max }) {
+// Sizes the large graph to fill its room, left to right: cards get shorter, down to `low`, only if they don't fit.
+export function fit(g, room, { h: high, low, gap, min, max }) {
+  const h = Math.floor(clamp((room.h - 8 * (g.across - 1)) / Math.max(g.across, 1), low, high));
   const w = Math.floor(clamp((room.w + gap) / g.layers - gap, min, max));
-  const across = Math.floor(clamp((room.h - h) / Math.max(g.across - 1, 0.5) - h, 14, 72));
+  const across = Math.floor(clamp((room.h - h) / Math.max(g.across - 1, 0.5) - h, 8, 72));
   return { w, h, gap: g.layers > 1 ? Math.floor(clamp((room.w - g.layers * w) / (g.layers - 1), gap, 110)) : gap, across };
 }
 

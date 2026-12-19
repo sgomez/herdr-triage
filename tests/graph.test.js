@@ -103,9 +103,11 @@ test("layered puts each issue after its blockers without overlaps, and long edge
 });
 
 test("fit fills the room within the card's limits", () => {
-  const card = { h: 100, gap: 30, min: 120, max: 250 };
+  const card = { h: 100, low: 60, gap: 30, min: 120, max: 250 };
   assert.deepEqual(fit({ layers: 10, across: 5 }, { w: 1500, h: 900 }, card), { w: 123, h: 100, gap: 30, across: 72 });
   assert.equal(fit({ layers: 20, across: 5 }, { w: 1500, h: 300 }, card).w, 120);
+  const tall = { layers: 4, across: 9 }, short = fit(tall, { w: 1500, h: 700 }, card);
+  assert.ok(short.h < 100 && (tall.across - 1) * (short.h + short.across) + short.h <= 700);
   assert.deepEqual(fit({ layers: 2, across: 1 }, { w: 1500, h: 900 }, card), { w: 250, h: 100, gap: 110, across: 72 });
 });
 
